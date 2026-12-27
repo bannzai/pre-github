@@ -28,13 +28,19 @@ const readHeaderTimeout = 10 * time.Second
 // Source: https://docs.docker.com/reference/cli/docker/container/stop/
 const shutdownTimeout = 8 * time.Second
 
+// maxRequestBytes is the largest request body the server reads, because gqlgen reads the whole body into memory before
+// it looks at it. It is the limit of the TypeScript implementation (src/repos.ts), whose requests, a pull request with
+// its diff, are to move here.
+const maxRequestBytes = 16_000_000
+
 // newHandler returns the handler that answers GraphQL requests sent by POST to graphQLPath, and 404 for other paths.
+// A request body over maxRequestBytes is answered with a GraphQL error.
 func newHandler() http.Handler {
 	graphQL := handler.New(graph.NewExecutableSchema(graph.Config{Resolvers: &graph.Resolver{}}))
 	graphQL.AddTransport(transport.POST{})
 
 	mux := http.NewServeMux()
-	mux.Handle(graphQLPath, graphQL)
+	mux.Handle(graphQLPath, http.MaxBytesHandler(graphQL, maxRequestBytes))
 	return mux
 }
 

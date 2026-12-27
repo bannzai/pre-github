@@ -47,7 +47,11 @@ func startCommand(t *testing.T) (command *exec.Cmd, address string, log *bufio.R
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = command.Process.Kill() })
+	t.Cleanup(func() {
+		_ = command.Process.Kill()
+		// Reaps the process. It only returns an error when waitForExit has done so already.
+		_ = command.Wait()
+	})
 	log = bufio.NewReader(stderr)
 	line, err := log.ReadString('\n')
 	if err != nil {
@@ -134,6 +138,7 @@ func TestOperatorStopsCommandDuringRequest(t *testing.T) {
 			if err := command.Process.Signal(stopSignal); err != nil {
 				t.Fatal(err)
 			}
+			// The listener closes within milliseconds of the signal, so a longer pause would only slow the test down.
 			for deadline := time.Now().Add(commandDeadline); ; time.Sleep(10 * time.Millisecond) {
 				probe, err := net.Dial("tcp", address)
 				if err != nil {
@@ -168,16 +173,21 @@ func TestOperatorStopsCommandDuringRequest(t *testing.T) {
 }
 
 // An operator stops the command while a client never finishes its request: the command does not wait forever, and it
-// ends with a failure status because a request was cut off.
+// ends with a failure status because a request was cut off. It gives the request the promised 8 seconds, and is gone
+// before "docker stop" would kill it after 10.
 func TestOperatorStopsCommandDespiteStuckRequest(t *testing.T) {
 	t.Parallel()
 	command, address, log := startCommand(t)
 	startHealthRequest(t, address)
 
+	stopRequestedAt := time.Now()
 	if err := command.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
 	logText, err := waitForExit(t, command, log)
+	if waited := time.Since(stopRequestedAt); waited < 8*time.Second || waited >= 10*time.Second {
+		t.Errorf("the command ended %v after the signal, want 8 to 10 seconds", waited)
+	}
 	if exitErr, ok := errors.AsType[*exec.ExitError](err); !ok || exitErr.ExitCode() != 1 {
 		t.Fatalf("want exit status 1, got %v\n%s", err, logText)
 	}
@@ -186,16 +196,21 @@ func TestOperatorStopsCommandDespiteStuckRequest(t *testing.T) {
 	}
 }
 
-// A client that never finishes its request headers is disconnected, and others are still served.
+// A client that never finishes its request headers is disconnected after 10 seconds, and others are still served.
 func TestServerDisconnectsClientWithUnfinishedHeaders(t *testing.T) {
 	t.Parallel()
 	_, address, _ := startCommand(t)
+	connectedAt := time.Now()
 	connection := dial(t, address)
 	if _, err := io.WriteString(connection, "POST /api/graphql HTTP/1.1\r\nHost: "); err != nil {
 		t.Fatal(err)
 	}
 	if received, err := io.ReadAll(connection); err != nil {
 		t.Fatalf("the connection was not closed by the server: %v, received %q", err, received)
+	}
+	// The upper bound leaves two seconds for a slow machine.
+	if waited := time.Since(connectedAt); waited < 10*time.Second || waited >= 12*time.Second {
+		t.Errorf("the connection was closed after %v, want 10 seconds", waited)
 	}
 	requireHealthy(t, "http://"+address)
 }

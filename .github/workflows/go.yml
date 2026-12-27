@@ -29,19 +29,21 @@ jobs:
       - run: CLAUDE_CODE_REMOTE=true bash scripts/setup-cloud-session.sh
       - run: bash scripts/test/test-setup-cloud-session.sh
       # Before the tests, so that a schema change pushed without its generated code still yields the artifact below.
+      - run: go generate ./...
       - name: Check that the generated code matches the schema
+        id: generated-code
         run: |
-          go generate ./...
           git add --intent-to-add .
           git diff --exit-code
       # For machines where the generator must not run (AGENTS.md): download this, copy it over the checkout, and commit.
       - name: Upload the regenerated code
-        if: failure()
+        if: failure() && steps.generated-code.outcome == 'failure'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: gqlgen-output
           path: |
             graph
+            !graph/*.graphqls
             go.mod
             go.sum
       - run: go test ./...

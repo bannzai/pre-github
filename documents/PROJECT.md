@@ -1,6 +1,6 @@
 # pre-github
 
-A self-hostable proxy that accepts a subset of the GitHub REST API, stores the pull requests and issues it receives, and renders them as GitHub-looking HTML pages. You send a PR or an issue here first, look at it exactly as it would appear on GitHub, fix or delete it, and only then send it to the real GitHub.
+A self-hostable proxy in front of GitHub. It accepts requests in the shape of GitHub's API and stores the pull requests and issues it receives. Syncing them to GitHub, running CI, and a merge queue come later.
 
 Why it exists, how success is judged, and the feature list live in [DIRECTION.md](DIRECTION.md) (Japanese; the product-direction document that every later decision refers to). This file holds the requirements and constraints the implementation must keep.
 
@@ -11,6 +11,8 @@ The goal is a proxy in front of GitHub, implemented in Go with gqlgen ([DIRECTIO
 Everything below describes the TypeScript implementation, which stays as it is until each feature works in Go. Its constraints on hosting, storage, and forwarding (Cloudflare Workers, D1 only, no outbound requests) do not bind the Go implementation. Move a section here when its feature moves.
 
 ## How it is used
+
+You send a PR or an issue here first, look at it exactly as it would appear on GitHub, fix or delete it, and only then send it to the real GitHub.
 
 1. Deploy your own instance to Cloudflare Workers (see the README). One instance belongs to one person.
 2. Create a preview with the same request you would send to GitHub, pointed at your instance:

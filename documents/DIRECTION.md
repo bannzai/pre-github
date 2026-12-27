@@ -34,7 +34,7 @@ pre-github は GitHub の Proxy として、これを次の形で解く。
 
 | 指標 | 計測元 (skill / コマンド) | 継続のしきい値 | 打ち切り条件 | 転換の条件 |
 | --- | --- | --- | --- | --- |
-| 14 日間に作った preview (PR・issue) の件数 (bannzai 自身のインスタンス) | インスタンスが preview の作成・更新・削除のたびに D1 の `events` テーブルへ 1 行書く。`npx wrangler d1 execute pre-github --remote --json --command "select count(*) as n from events where kind = 'created' and at >= datetime('now', '-14 days')"` | 5 件以上 | 2 回連続で 2 件未満 | 28 日間で preview が 10 件以上あるのに、送る前の修正 (`kind = 'updated'`) と削除 (`kind = 'deleted'`) が合計 0 件なら、見た目の確認をやめて機械検査 (pre-publish-leak-check skill の検査項目) だけに絞る |
+| 14 日間に作った preview (PR・issue) の件数 (bannzai 自身のインスタンス) | インスタンスが preview の作成・更新・削除のたびに D1 の `events` テーブルへ 1 行書く。`npx wrangler d1 execute pre-github --remote --json --command "select count(*) as n from events where kind = 'created' and at >= datetime('now', '-14 days')"` | 5 件以上 | 2 回連続で 2 件未満 | 28 日間で preview が 10 件以上あるのに、送る前の修正 (`kind = 'updated'`) と削除 (`kind = 'deleted'`) が合計 0 件なら、見た目の確認 (Proxy の最初の部分。ほかの機能には効かない) をやめて機械検査 (pre-publish-leak-check skill の検査項目) だけに絞る |
 | GitHub の star 数 | `gh api repos/bannzai/pre-github --jq .stargazers_count` | 公開の告知から 28 日で 10 以上 | star では打ち切らない (自分が使っていれば継続) | 28 日で 30 以上なら「Deploy to Cloudflare」ボタンと導入手順の整備に進む |
 
 ## 必要な機能
@@ -88,6 +88,7 @@ MVP に入れないもの: 複数ユーザー・組織の権限、画像ファ�
 | 2026-12-27 | Go の土台 (#27) | Go のサーバーは認証を持つまで、既定では手元のマシンからの接続 (`127.0.0.1`) だけを受ける | agent |
 | 2026-12-27 | Go の土台 (#27) | 停止の合図 (SIGTERM・割り込み) を受けたら新しい接続を断り、処理中の要求を最長 8 秒待つ。待ち切れたら終了コード 0、時間切れなら 1 で終わる。置き直しのたびに処理中の PR の送信を失わせないためで、8 秒は `docker stop` が 10 秒で強制終了する前に自分で終わるため | agent |
 | 2026-12-27 | Go の土台 (#27) | GraphQL は POST だけで受ける (GitHub の GraphQL API と同じ)。要求のヘッダーを 10 秒以内に送り終えない接続は切る。接続を開いたままにして塞ぐ相手を残さないため | agent |
+| 2026-12-27 | Go の土台 (#27) | GraphQL の要求の本文は 16,000,000 バイトまで受け、超えたら GraphQL のエラーを返す。gqlgen が本文の全体をメモリに読むため。値は TypeScript の実装の上限と同じ | agent |
 
 ## agent に任せること
 

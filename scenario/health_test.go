@@ -57,6 +57,26 @@ func TestClientRecoversFromRefusedRequests(t *testing.T) {
 	requireHealthy(t, baseURL)
 }
 
+// A client sends the largest request the server accepts and one that is a byte larger: the first is answered, the second
+// is refused with the reason, and the server keeps answering.
+func TestClientSendsTooLargeRequest(t *testing.T) {
+	baseURL := startServer(t)
+	largestBody := healthBody + strings.Repeat(" ", 16_000_000-len(healthBody))
+
+	status, body := post(t, baseURL+"/api/graphql", largestBody)
+	if status != http.StatusOK || decode(t, body).Data["health"] != "ok" {
+		t.Fatalf("largest request: status %d, body %s", status, body)
+	}
+
+	_, body = post(t, baseURL+"/api/graphql", largestBody+" ")
+	response := decode(t, body)
+	if response.Data != nil || len(response.Errors) != 1 || !strings.Contains(response.Errors[0].Message, "request body too large") {
+		t.Fatalf("a byte over the limit: body %s", body)
+	}
+
+	requireHealthy(t, baseURL)
+}
+
 // A program that embeds the server passes a listener that no longer works: Serve reports the failure instead of
 // ending as if it had been stopped on request.
 func TestServeReportsBrokenListener(t *testing.T) {

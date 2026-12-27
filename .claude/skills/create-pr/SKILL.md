@@ -6,7 +6,7 @@ description: Commit the current change in logical steps, push it, and open a pul
 # create-pr
 
 1. Work on a branch. If the current branch is `main`, create one first.
-2. Run the `verify` skill for the change.
+2. Run the `verify` skill for the change. Where the checks only run in CI, do steps 3 and 4 first and verify the pushed commit.
 3. Commit one logical step at a time. Read the staged diff and the message before each commit (`.claude/rules/no-personal-info-in-repositories.md`). Leave out changes the task does not need.
 4. Push the branch. Never force-push, never push to `main`, and never skip a git hook.
 5. Write the body from `.github/pull_request_template.md`, in Japanese:

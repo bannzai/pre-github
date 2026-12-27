@@ -37,8 +37,11 @@ func startServer(t *testing.T) string {
 // graphQLResponse is the response body the GraphQL specification defines.
 // Source: https://spec.graphql.org/October2021/#sec-Response-Format
 type graphQLResponse struct {
-	Data   map[string]any `json:"data"`
+	// Data holds the answer by field name. It is nil when the query was refused before it ran.
+	Data map[string]any `json:"data"`
+	// Errors lists what went wrong. It is empty when the whole query succeeded.
 	Errors []struct {
+		// Message describes the error to the developer of the client.
 		Message string `json:"message"`
 	} `json:"errors"`
 }
