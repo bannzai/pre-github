@@ -9,7 +9,7 @@ Two implementations live side by side:
 
 ## Documents
 
-- `documents/DIRECTION.md`: why this exists, how success is judged, and the MVP feature list. Questions it does not answer are decided by the agent and recorded in its "決めたこと" table
+- `documents/DIRECTION.md`: why this exists, how success is judged, and the MVP feature list. Questions it does not answer are decided by the agent, except those "Working rules" says to ask about first, and recorded in its "決めたこと" table
 - `documents/PROJECT.md`: requirements and constraints. Update it in the same change that alters a design decision
 
 ## Verification

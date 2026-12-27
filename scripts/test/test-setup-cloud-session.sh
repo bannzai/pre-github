@@ -26,6 +26,9 @@ for remote in "" false; do
   CLAUDE_CODE_REMOTE="$remote" bash "$script" || fail "outside a cloud session: non-zero exit"
   [ ! -s "$GO_CALLS" ] || fail "outside a cloud session (CLAUDE_CODE_REMOTE='$remote'): go was called"
 done
+: > "$GO_CALLS"
+env -u CLAUDE_CODE_REMOTE bash "$script" || fail "CLAUDE_CODE_REMOTE is not set: non-zero exit"
+[ ! -s "$GO_CALLS" ] || fail "CLAUDE_CODE_REMOTE is not set: go was called"
 echo "PASS: does nothing outside a cloud session"
 
 : > "$GO_CALLS"

@@ -23,6 +23,11 @@ const graphQLPath = "/api/graphql"
 // needs longer is broken or is holding the connection open on purpose.
 const readHeaderTimeout = 10 * time.Second
 
+// readTimeout is how long a client may take to send a whole request, and how long an unused connection stays open
+// (net/http uses it for both when IdleTimeout is not set). A request of maxRequestBytes takes 30 seconds at 4.3 Mbit/s,
+// so a client that needs longer is stuck.
+const readTimeout = 30 * time.Second
+
 // shutdownTimeout is how long requests in flight may take to finish after a stop is requested. `docker stop` kills
 // the process 10 seconds after SIGTERM, so the server gives up before that.
 // Source: https://docs.docker.com/reference/cli/docker/container/stop/
@@ -45,10 +50,11 @@ func newHandler() http.Handler {
 }
 
 // Serve answers requests on listener until ctx is cancelled, then waits up to shutdownTimeout for the requests in
-// flight and closes the connections that are left. It closes listener. It returns nil when every request finished
-// after ctx was cancelled, and an error when that time ran out or when listener failed before ctx was cancelled.
+// flight. It returns nil when every request finished after ctx was cancelled, and an error when that time ran out or
+// when listener failed before ctx was cancelled. When it returns, listener and every connection are closed.
 func Serve(ctx context.Context, listener net.Listener) error {
-	httpServer := &http.Server{Handler: newHandler(), ReadHeaderTimeout: readHeaderTimeout}
+	httpServer := &http.Server{Handler: newHandler(), ReadHeaderTimeout: readHeaderTimeout, ReadTimeout: readTimeout}
+	defer httpServer.Close()
 
 	serveResult := make(chan error, 1)
 	go func() { serveResult <- httpServer.Serve(listener) }()
@@ -63,7 +69,7 @@ func Serve(ctx context.Context, listener net.Listener) error {
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
 	if err := httpServer.Shutdown(shutdownCtx); err != nil {
-		return errors.Join(err, httpServer.Close())
+		return err
 	}
 	if err := <-serveResult; !errors.Is(err, http.ErrServerClosed) {
 		return err

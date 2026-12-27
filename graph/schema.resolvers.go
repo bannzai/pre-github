@@ -14,6 +14,8 @@ func (r *queryResolver) Health(ctx context.Context) (string, error) {
 	return "ok", nil
 }
 
+// Query returns the resolvers of the fields of the Query type.
 func (r *Resolver) Query() QueryResolver { return &queryResolver{r} }
 
+// queryResolver implements the fields of the Query type.
 type queryResolver struct{ *Resolver }

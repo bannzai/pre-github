@@ -15,7 +15,7 @@ import (
 // requireHealthy fails the test unless the health query answers 200 with "ok" and no errors.
 func requireHealthy(t *testing.T, baseURL string) {
 	t.Helper()
-	status, body := post(t, baseURL+"/api/graphql", `{"query":"{ health }"}`)
+	status, body := post(t, baseURL+"/api/graphql", healthBody)
 	response := decode(t, body)
 	if status != http.StatusOK || response.Data["health"] != "ok" || len(response.Errors) != 0 {
 		t.Fatalf("health query: status %d, body %s", status, body)
@@ -50,7 +50,7 @@ func TestClientRecoversFromRefusedRequests(t *testing.T) {
 		t.Fatalf("query by GET: status %d", getResponse.StatusCode)
 	}
 
-	if status, body := post(t, baseURL+"/graphql", `{"query":"{ health }"}`); status != http.StatusNotFound {
+	if status, body := post(t, baseURL+"/graphql", healthBody); status != http.StatusNotFound {
 		t.Fatalf("path outside the API: status %d, body %s", status, body)
 	}
 
@@ -90,25 +90,39 @@ func TestServeReportsBrokenListener(t *testing.T) {
 	}
 }
 
-// A program that embeds the server stops it while a client never finishes its request: Serve reports that the time ran
-// out, and the client's connection is closed although the program keeps running.
-func TestServeClosesStuckConnectionWhenStopped(t *testing.T) {
+// A program that embeds the server keeps running after Serve returned, while a client never finishes its request: Serve
+// says why it ended, and the client's connection is closed, both when the program stops the server and when the
+// listener breaks.
+func TestServeClosesStuckConnection(t *testing.T) {
 	t.Parallel()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	serveResult := make(chan error, 1)
-	go func() { serveResult <- server.Serve(ctx, listener) }()
-	_, reader := startHealthRequest(t, listener.Addr().String())
+	for name, end := range map[string]struct {
+		// trigger makes Serve return.
+		trigger func(cancel context.CancelFunc, listener net.Listener)
+		// wantErr is the error Serve returns.
+		wantErr error
+	}{
+		"stopped":         {func(cancel context.CancelFunc, _ net.Listener) { cancel() }, context.DeadlineExceeded},
+		"listener breaks": {func(_ context.CancelFunc, listener net.Listener) { listener.Close() }, net.ErrClosed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			serveResult := make(chan error, 1)
+			go func() { serveResult <- server.Serve(ctx, listener) }()
+			_, reader := startHealthRequest(t, listener.Addr().String())
 
-	cancel()
-	if err := <-serveResult; !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("want context.DeadlineExceeded, got %v", err)
-	}
-	if _, err := reader.ReadByte(); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
-		t.Fatalf("the connection is still open after Serve returned: %v", err)
+			end.trigger(cancel, listener)
+			if err := <-serveResult; !errors.Is(err, end.wantErr) {
+				t.Fatalf("want %v, got %v", end.wantErr, err)
+			}
+			if _, err := reader.ReadByte(); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Fatalf("the connection is still open after Serve returned: %v", err)
+			}
+		})
 	}
 }

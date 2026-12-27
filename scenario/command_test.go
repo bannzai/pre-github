@@ -196,23 +196,59 @@ func TestOperatorStopsCommandDespiteStuckRequest(t *testing.T) {
 	}
 }
 
-// A client that never finishes its request headers is disconnected after 10 seconds, and others are still served.
-func TestServerDisconnectsClientWithUnfinishedHeaders(t *testing.T) {
+// A client that stops sending is disconnected, wherever it stops, and others are still served.
+func TestServerDisconnectsSilentClient(t *testing.T) {
 	t.Parallel()
 	_, address, _ := startCommand(t)
-	connectedAt := time.Now()
-	connection := dial(t, address)
-	if _, err := io.WriteString(connection, "POST /api/graphql HTTP/1.1\r\nHost: "); err != nil {
-		t.Fatal(err)
+	for name, silence := range map[string]struct {
+		// begin connects and sends what the client sends before it falls silent.
+		begin func(t *testing.T) (net.Conn, *bufio.Reader)
+		// limit is how long the server waits.
+		limit time.Duration
+	}{
+		"unfinished headers": {func(t *testing.T) (net.Conn, *bufio.Reader) {
+			connection := dial(t, address)
+			if _, err := io.WriteString(connection, "POST /api/graphql HTTP/1.1\r\nHost: "); err != nil {
+				t.Fatal(err)
+			}
+			return connection, bufio.NewReader(connection)
+		}, 10 * time.Second},
+		"unfinished body": {func(t *testing.T) (net.Conn, *bufio.Reader) {
+			return startHealthRequest(t, address)
+		}, 30 * time.Second},
+		"after an answer": {func(t *testing.T) (net.Conn, *bufio.Reader) {
+			connection, reader := startHealthRequest(t, address)
+			if _, err := io.WriteString(connection, healthBody); err != nil {
+				t.Fatal(err)
+			}
+			response, err := http.ReadResponse(reader, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer response.Body.Close()
+			if _, err := io.Copy(io.Discard, response.Body); err != nil {
+				t.Fatal(err)
+			}
+			return connection, reader
+		}, 30 * time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			startedAt := time.Now()
+			connection, reader := silence.begin(t)
+			if err := connection.SetDeadline(startedAt.Add(silence.limit + commandDeadline)); err != nil {
+				t.Fatal(err)
+			}
+			if received, err := io.ReadAll(reader); err != nil {
+				t.Fatalf("the connection was not closed by the server: %v, received %q", err, received)
+			}
+			// The upper bound leaves two seconds for a slow machine.
+			if waited := time.Since(startedAt); waited < silence.limit || waited >= silence.limit+2*time.Second {
+				t.Errorf("the connection was closed after %v, want %v", waited, silence.limit)
+			}
+			requireHealthy(t, "http://"+address)
+		})
 	}
-	if received, err := io.ReadAll(connection); err != nil {
-		t.Fatalf("the connection was not closed by the server: %v, received %q", err, received)
-	}
-	// The upper bound leaves two seconds for a slow machine.
-	if waited := time.Since(connectedAt); waited < 10*time.Second || waited >= 12*time.Second {
-		t.Errorf("the connection was closed after %v, want 10 seconds", waited)
-	}
-	requireHealthy(t, "http://"+address)
 }
 
 // An operator starts a second command on an address that is taken: it ends with a failure status and says why, and
