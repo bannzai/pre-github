@@ -12,7 +12,7 @@ paths:
 
 ## Go: short end-to-end scenarios
 
-- Tests live in `scenario/`. Each one starts the real server with `startServer` and drives it over HTTP the way a client does. One test is one short sequence of operations a user performs, named after what the user does
+- Tests live in `scenario/`. Each one starts the real server with `startServer` (or the executable with `startCommand`, for flags, signals, and the exit status) and drives it over HTTP the way a client does. One test is one short sequence of operations a user performs, named after what the user does
 - Cover the behaviour exhaustively with scenarios: every operation the server offers, the requests it must refuse, and what a user sees afterwards. Write a test inside a package only when a scenario cannot reach the behaviour, and say why in the pull request
 - `go test ./...` must be enough to run everything: no other test runner, browser, or external service. Do not generate mocks. When something outside the process is needed, start a small real server with `net/http/httptest`
 

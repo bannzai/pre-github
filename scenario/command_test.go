@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -22,6 +23,11 @@ const commandDeadline = 15 * time.Second
 // address it reports in its log. The command is killed when the test ends, if it is still running.
 func startCommand(t *testing.T) (command *exec.Cmd, address string) {
 	t.Helper()
+	// go test reuses a cached result unless a package it imports or a file it reads changed, and a separate go build is
+	// neither. Reading the directory makes a change of the command run this test again (see "go help test").
+	if _, err := os.ReadDir("../cmd/pre-github"); err != nil {
+		t.Fatal(err)
+	}
 	executable := filepath.Join(t.TempDir(), "pre-github")
 	if output, err := exec.Command("go", "build", "-o", executable, "../cmd/pre-github").CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, output)
