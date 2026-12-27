@@ -39,8 +39,8 @@ func newHandler() http.Handler {
 }
 
 // Serve answers requests on listener until ctx is cancelled, then waits up to shutdownTimeout for the requests in
-// flight. It closes listener. It returns nil when every request finished after ctx was cancelled, and an error when
-// that time ran out or when listener failed before ctx was cancelled.
+// flight and closes the connections that are left. It closes listener. It returns nil when every request finished
+// after ctx was cancelled, and an error when that time ran out or when listener failed before ctx was cancelled.
 func Serve(ctx context.Context, listener net.Listener) error {
 	httpServer := &http.Server{Handler: newHandler(), ReadHeaderTimeout: readHeaderTimeout}
 
@@ -57,7 +57,7 @@ func Serve(ctx context.Context, listener net.Listener) error {
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
 	if err := httpServer.Shutdown(shutdownCtx); err != nil {
-		return err
+		return errors.Join(err, httpServer.Close())
 	}
 	if err := <-serveResult; !errors.Is(err, http.ErrServerClosed) {
 		return err

@@ -1,9 +1,11 @@
 package scenario_test
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
@@ -65,5 +67,28 @@ func TestServeReportsBrokenListener(t *testing.T) {
 	listener.Close()
 	if err := server.Serve(t.Context(), listener); !errors.Is(err, net.ErrClosed) {
 		t.Fatalf("want net.ErrClosed, got %v", err)
+	}
+}
+
+// A program that embeds the server stops it while a client never finishes its request: Serve reports that the time ran
+// out, and the client's connection is closed although the program keeps running.
+func TestServeClosesStuckConnectionWhenStopped(t *testing.T) {
+	t.Parallel()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	serveResult := make(chan error, 1)
+	go func() { serveResult <- server.Serve(ctx, listener) }()
+	_, reader := startHealthRequest(t, listener.Addr().String())
+
+	cancel()
+	if err := <-serveResult; !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("want context.DeadlineExceeded, got %v", err)
+	}
+	if _, err := reader.ReadByte(); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("the connection is still open after Serve returned: %v", err)
 	}
 }
