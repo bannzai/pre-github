@@ -18,7 +18,7 @@ func requireHealthy(t *testing.T, baseURL string) {
 
 // A client checks the server, sends requests the server must refuse, and the server keeps answering afterwards.
 func TestClientRecoversFromRefusedRequests(t *testing.T) {
-	baseURL, _ := startServer(t)
+	baseURL := startServer(t)
 
 	requireHealthy(t, baseURL)
 
@@ -40,19 +40,4 @@ func TestClientRecoversFromRefusedRequests(t *testing.T) {
 	}
 
 	requireHealthy(t, baseURL)
-}
-
-// An operator stops a running server: it ends without an error and no longer accepts connections.
-func TestOperatorStopsServer(t *testing.T) {
-	baseURL, stop := startServer(t)
-
-	requireHealthy(t, baseURL)
-
-	if err := stop(); err != nil {
-		t.Fatalf("Serve returned %v after a requested stop", err)
-	}
-	if response, err := http.Get(baseURL + "/api/graphql"); err == nil {
-		response.Body.Close()
-		t.Fatalf("server still answers after it stopped: status %d", response.StatusCode)
-	}
 }

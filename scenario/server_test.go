@@ -14,22 +14,24 @@ import (
 	"github.com/bannzai/pre-github/server"
 )
 
-// startServer runs the server on a free loopback port and returns its base URL and a function that stops it.
-// stop returns what Serve returned. The server also stops when the test ends.
-func startServer(t *testing.T) (baseURL string, stop func() error) {
+// startServer runs the server on a free loopback port and returns its base URL. When the test ends the server is
+// stopped, and the test fails if it did not stop cleanly.
+func startServer(t *testing.T) string {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
 	serveResult := make(chan error, 1)
 	go func() { serveResult <- server.Serve(ctx, listener) }()
-	return "http://" + listener.Addr().String(), func() error {
+	t.Cleanup(func() {
 		cancel()
-		return <-serveResult
-	}
+		if err := <-serveResult; err != nil {
+			t.Errorf("server stopped with an error: %v", err)
+		}
+	})
+	return "http://" + listener.Addr().String()
 }
 
 // graphQLResponse is the response body the GraphQL specification defines.
