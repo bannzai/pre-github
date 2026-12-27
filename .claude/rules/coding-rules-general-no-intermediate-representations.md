@@ -25,7 +25,7 @@ paths:
 - DB の Entity や外部 API の定義をそのまま使う。表示や処理の都合で詰め替えた構造を作らない
 - 複数の SSOT からフィールドを寄せ集めた構造を作らない
 - スキーマやクエリからコード生成できる型（GraphQL codegen、OpenAPI generator 等）は生成型をそのまま使う。同じ形を手書きした型・ラッパー型を作らない
-- ドメイン契約として独立させたい場合も、SSOT 側の型の alias や Pick で寄せ、フィールドを二重定義しない
+- ドメイン契約として独立させたい場合も、SSOT 側の型そのものか Pick で寄せ、フィールドを二重定義しない。型に別名を付けるだけの宣言は作らない (`coding-rules-general-no-alias-names.md`（同ディレクトリ）)
 
 ## 理由
 
@@ -57,7 +57,7 @@ interface ViewerQueryData {
 // Firestore の User ドキュメントを表示用に詰め替えた中間表現
 class UserViewData {
   final String name;
-  final String iconUrl;
+  final String iconURL;
 }
 ```
 

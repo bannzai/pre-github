@@ -2,7 +2,13 @@
 
 A self-hostable proxy that accepts a subset of the GitHub REST API, stores the pull requests and issues it receives, and renders them as GitHub-looking HTML pages. You send a PR or an issue here first, look at it exactly as it would appear on GitHub, fix or delete it, and only then send it to the real GitHub.
 
-Why it exists, how success is judged, and the MVP feature list live in [DIRECTION.md](DIRECTION.md) (Japanese; the product-direction document that every later decision refers to). This file holds the requirements and constraints the implementation must keep.
+Why it exists, how success is judged, and the feature list live in [DIRECTION.md](DIRECTION.md) (Japanese; the product-direction document that every later decision refers to). This file holds the requirements and constraints the implementation must keep.
+
+## Status of this document
+
+The goal is a proxy in front of GitHub, implemented in Go with gqlgen ([DIRECTION.md](DIRECTION.md)). The Go server so far answers one query, `health`, by `POST /api/graphql`, has no authentication or storage, and listens on `127.0.0.1:8080` unless `-addr` says otherwise.
+
+Everything below describes the TypeScript implementation, which stays as it is until each feature works in Go. Its constraints on hosting, storage, and forwarding (Cloudflare Workers, D1 only, no outbound requests) do not bind the Go implementation. Move a section here when its feature moves.
 
 ## How it is used
 

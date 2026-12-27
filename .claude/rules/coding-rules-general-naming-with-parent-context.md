@@ -44,7 +44,7 @@ interface AppUser {
 }
 
 // 構造体名のコンテキストが失われている
-const userId = appUser.id;
+const userID = appUser.id;
 const userName = appUser.name;
 ```
 
@@ -68,6 +68,6 @@ interface AppUser {
 }
 
 // 構造体名をそのまま含めた命名
-const appUserId = appUser.id;
+const appUserID = appUser.id;
 const appUserName = appUser.name;
 ```

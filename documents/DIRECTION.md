@@ -11,9 +11,24 @@ launched_at:
 
 ## 仮説
 
-AI エージェントに PR・issue を書かせている開発者 (まず bannzai 自身) は、本物の GitHub に送った後で「個人情報が混ざっていた」「見た目が崩れていた」「文面がおかしかった」に気づいている (起票元のコメント「うっかり個人情報が入った時にレビューで気づくようなケース」)。送った後に直しても、その時点までに通知を受けた人には届いてしまうため、送る前に GitHub と同じ見た目で確かめたい。pre-github は GitHub と同じ REST API (の一部) を受け付けるセルフホストのプロキシで、受け取った PR・issue を GitHub 風の HTML で表示し、送る前の確認と、確認後の完全な削除をできるようにする。
+AI エージェントに並列で開発させている開発者 (まず bannzai 自身) は、GitHub をそのまま使うと次の 5 つで待たされるか、手を縛られる。
 
-起票元 https://github.com/bannzai/IdeaMemo/issues/172 。自分の作業の道具として作り、収益は目的にしない。需要・競合・マネタイズの事前評価 (evaluate-service-idea) は行っていない。
+1. GitHub の API の回数に上限があり、エージェントが増えるほど早く使い切る
+2. GitHub は利用者の側からの命令で動くため、マージ待ちと実行待ちが増える (CI の並列数の上限を含む)
+3. PR の履歴を後から変えにくい。今のチーム開発では、変えられないことを厳格に守らなくてよい
+4. Merge Queue (マージを順番に検査して入れる仕組み) が無い
+5. AI の実行環境の用意が弱い
+
+pre-github は GitHub の Proxy として、これを次の形で解く。
+
+- GitHub の API と同じ形の受け口を持ち、PR・issue を中間の場所として貯め、後でまとめて GitHub に同期する
+- CI を自前で動かせる。GitHub Actions に当たる機能を持ち、実行する環境は利用者が用意する
+- Merge Queue を持つ
+- クラウドに置けることを重視し、無料で使いたい利用者が手元で動かせることも守る。Web の画面を持つ
+
+最初に作った、送る前の PR・issue を GitHub 風の画面で確かめて消せる機能は、この Proxy の最初の部分で、全体ではない。
+
+起票元 https://github.com/bannzai/IdeaMemo/issues/172 。ゴールの訂正 https://github.com/bannzai/pre-github/issues/27 。自分の作業の道具として作り、収益は目的にしない。需要・競合・マネタイズの事前評価 (evaluate-service-idea) は行っていない。
 
 ## 判定基準
 
@@ -24,15 +39,18 @@ AI エージェントに PR・issue を書かせている開発者 (まず bannz
 
 ## 必要な機能
 
-- [ ] GitHub 互換の REST API (一部): `POST` / `GET` / `PATCH` / `DELETE` の `/repos/{owner}/{repo}/issues`、`/repos/{owner}/{repo}/pulls`、`/repos/{owner}/{repo}/issues/{number}/comments`。GitHub Enterprise Server と同じ `/api/v3/` の prefix でも受け付け、`gh api --hostname <host>` と curl がそのまま使える。応答の形 (`number`・`html_url`・`title`・`body`・`state`・`created_at` 等) は GitHub に合わせる。PR の作成は GitHub と同じ `title`・`body`・`head`・`base` に加えて、git サーバーが無いため拡張の `diff` (unified diff の文字列) を受け取る
-- [ ] 認証: 1 つの bearer token (`wrangler secret put PRE_GITHUB_TOKEN`)。API は `Authorization: Bearer <token>` / `token <token>` ヘッダ、HTML ページは token を入力する 1 画面のログインで発行する Cookie で守る (インスタンスは公開 URL に置かれるため、未認証では何も表示しない)
-- [ ] GitHub 風の HTML ページ: `/{owner}/{repo}/issues/{number}` と `/{owner}/{repo}/pull/{number}`。Markdown (GFM の表・タスクリスト・コードブロック) の描画、画像 URL の表示、PR はファイルごとの差分を追加・削除の色分けで表示。GitHub の PR・issue ページに見た目を寄せる
-- [ ] 漏えい候補の強調: ページ上で、電話番号・メールアドレス・ホームディレクトリの絶対パス (`/Users/<名前>`・`/home/<名前>`)・API キーらしい文字列を本文と差分の中で強調し、ページ上部に件数を出す
-- [ ] 削除: `DELETE` の API とページ上の削除ボタンで、preview を D1 から完全に消す (論理削除にしない)
-- [ ] セルフホストの手順と送信の補助: README の手順 (`git clone` → `npm ci` → `wrangler d1 create` → `wrangler secret put` → `wrangler deploy`) で自分の Cloudflare アカウントに置ける。`scripts/preview-pr.sh` が現在のブランチの差分と title・body を pre-github に送って preview の URL を出す (本物の GitHub へ送る時は同じ title・body で `gh pr create` を使う)
-- [ ] 利用記録: 判定基準の計測元になる D1 の `events` テーブル (種類と日時だけ。本文は書かない)
+Go + gqlgen で上から順に作る。TypeScript の実装 (Hono + Cloudflare Workers) は、同じ機能が Go で動いた後の issue で、その部分ずつ消す。
 
-MVP に入れないもの: git push の受け付け (`gh pr create` をそのまま proxy に向ける)、複数ユーザー・組織、レビュー・コメントの編集 UI、画像ファイルのアップロード、本物の GitHub への転送 (送るのは `gh` に任せる)、Webhook。
+- [x] 土台: GraphQL の問い合わせに 1 つ答える Go のサーバー、シナリオテスト、CI、規約 ( https://github.com/bannzai/pre-github/issues/27 )
+- [ ] PR・issue の受け口と保存 (Go へ移す 1 番目): GitHub の API と同じ形で PR・issue・コメントの作成・取得・更新・削除を受け付けて貯める。REST は TypeScript の実装が受け付けている範囲を下回らず、GraphQL は `gh` が使う操作から足す。1 つの token による認証と、判定基準の計測元になる利用記録を含む。置き場所 (コンテナ等) と保存先の DB はこの issue で決める
+- [ ] Web の画面 (Go へ移す 2 番目): PR・issue の一覧とページ (Markdown・差分・コメント)、ログイン、削除、漏えい候補の強調。TypeScript の実装の画面と同じことができる
+- [ ] 送信の補助と置き方の手順 (Go へ移す 3 番目): `scripts/preview-pr.sh`・`scripts/preview-issue.sh` を Go の版に向け、クラウドと手元のどちらにも置ける手順を README に書く。ここまでで TypeScript の実装を消し終える
+- [ ] GitHub への同期: 貯めた PR・issue・コメントをまとめて GitHub に送る。GitHub の API の回数を減らす (問題 1)
+- [ ] PR の履歴の変更: 貯めた PR の履歴を後から直せる (問題 3)
+- [ ] CI: GitHub Actions に当たる機能。利用者が用意した環境で実行し、並列数を GitHub の上限に縛られない (問題 2・5)
+- [ ] Merge Queue: マージを順番に検査して入れる (問題 2・4)
+
+MVP に入れないもの: 複数ユーザー・組織の権限、画像ファイルのアップロード、CI の実行環境を pre-github が用意して貸すこと (利用者が用意する)、bannzai が第三者向けに運用するホスティング。
 
 ## デザインの方向
 
@@ -62,10 +80,16 @@ MVP に入れないもの: git push の受け付け (`gh pr create` をそのま
 | 2026-10-06 | ページの実装 (#6) | 見た目は documents/design/mock-2026-10-05/ のモックに合わせ、モックにあってもデータに無いもの (作成者名・アバター・commit 数) は描かない。漏えい候補の帯は漏えい候補の強調の issue で足す | agent |
 | 2026-10-06 | 漏えい候補の強調 (#8) | 探すのは本文・コメント・差分の追加行だけにする (削除行と変更の無い行は送っても増えず、タイトルは issue の範囲に無いため)。件数は `<mark>` を付けたのと同じ探索から数え、帯の件数と強調の数をずらさない。リンク・画像の URL・title・画像の alt に候補がある時は、候補 1 件ごとに 1 つの `<mark>` でリンク・画像ごと囲む (画面に文字として出ないが GitHub に送られるため)。予約済みの例示ドメイン (`example.com` 等)・`git@`・`/Users/Shared`・`/home/runner` は候補にしない。モックの「Jump to first」は付けない | agent |
 | 2026-10-06 | ログインの修正 (#14) | 読めない本文 (boundary の無い `multipart/form-data` 等) の `POST /login` は 400 とメッセージのページを返す。401 はトークンが合わない時の意味に残すため | agent |
+| 2026-12-27 | ゴールの訂正 (#27) | ゴールを「送る前の PR・issue の見た目を確かめて消せる道具」から「GitHub の Proxy」に改める。解きたい問題 5 つ・解き方・置き場所は上の「仮説」のとおり。2026-10-05 の「GH API と互換」の範囲と「MVP に入れないもの」のうち、GitHub への転送を入れないことは、この行で取り消す | bannzai |
+| 2026-12-27 | ゴールの訂正 (#27) | 実装を Go + gqlgen に変える。2026-10-05 の「構成 Web (Hono + Cloudflare Workers)」と「ストレージは D1 だけ」は TypeScript の実装だけに効き、Go の版の置き場所と保存先は最初の機能を移す issue で決める。リポジトリ名と公開設定は変えない | bannzai |
+| 2026-12-27 | ゴールの訂正 (#27) | Go のコード生成は gqlgen だけにし、モックを生成しない。テストは短いシナリオの E2E を網羅的に書き、標準の `go test` で実行する。PR に実装したテストを 1 本ずつ書く | bannzai |
+| 2026-12-27 | Go の土台 (#27) | 機能を移す順番は、受け口と保存 → Web の画面 → 送信の補助と置き方の手順とし、同期・履歴の変更・CI・Merge Queue はその後にする。後の機能はどれも貯めた PR・issue を元に動くため | agent |
+| 2026-12-27 | Go の土台 (#27) | GraphQL の受け口は GitHub Enterprise Server と同じ `/api/graphql` に置く。`gh` などのクライアントが github.com 以外のホストに対して使うパスのため | agent |
+| 2026-12-27 | Go の土台 (#27) | Go のサーバーは認証を持つまで、既定では手元のマシンからの接続 (`127.0.0.1`) だけを受ける | agent |
 
 ## agent に任せること
 
-- ライブラリの選定 (Markdown と差分の描画)、D1 のスキーマ、API の細部 (ページング・エラーの形)、ログイン画面の作り
+- ライブラリの選定、DB のスキーマ、GraphQL のスキーマの足し方、API の細部 (ページング・エラーの形)、ログイン画面の作り
 - CI の構成、テストの書き方、E2E の範囲
 - 漏えい候補の検出パターンの具体的な正規表現
 - 紹介サイトを後から作るか (star の転換の条件に達した時に判断する)

@@ -9,6 +9,8 @@ Send a PR or an issue to your own pre-github instance with the same request you 
 - **Leak highlight**: phone numbers, email addresses, home directory paths, and API-key-looking strings are marked on the page.
 - **Delete**: one request or one button removes the preview from the database.
 
+> pre-github is being rebuilt in Go as a proxy in front of GitHub: sync, CI, and a merge queue on top of the previews described here. This README describes the TypeScript implementation, which is the one to use today. The plan is in [documents/DIRECTION.md](documents/DIRECTION.md) (Japanese).
+
 ## Self-hosting
 
 Requires Node.js 22.12 or later and a Cloudflare account (the free plan is enough).
