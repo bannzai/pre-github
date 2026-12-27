@@ -1,0 +1,67 @@
+// Package scenario_test holds the end-to-end tests of the Go server. Each test starts the real server and
+// drives it over HTTP the way a client does, through one short sequence of operations.
+package scenario_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/bannzai/pre-github/server"
+)
+
+// startServer runs the server on a free loopback port and returns its base URL and a function that stops it.
+// stop returns what Serve returned. The server also stops when the test ends.
+func startServer(t *testing.T) (baseURL string, stop func() error) {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	serveResult := make(chan error, 1)
+	go func() { serveResult <- server.Serve(ctx, listener) }()
+	return "http://" + listener.Addr().String(), func() error {
+		cancel()
+		return <-serveResult
+	}
+}
+
+// graphQLResponse is the response body the GraphQL specification defines.
+// Source: https://spec.graphql.org/October2021/#sec-Response-Format
+type graphQLResponse struct {
+	Data   map[string]any `json:"data"`
+	Errors []struct {
+		Message string `json:"message"`
+	} `json:"errors"`
+}
+
+// post sends body as JSON to url and returns the HTTP status and the raw response body.
+func post(t *testing.T, url, body string) (int, []byte) {
+	t.Helper()
+	response, err := http.Post(url, "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	responseBody, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response.StatusCode, responseBody
+}
+
+// decode parses a response body of the GraphQL endpoint.
+func decode(t *testing.T, body []byte) graphQLResponse {
+	t.Helper()
+	var response graphQLResponse
+	if err := json.Unmarshal(body, &response); err != nil {
+		t.Fatalf("response is not JSON: %v\n%s", err, body)
+	}
+	return response
+}

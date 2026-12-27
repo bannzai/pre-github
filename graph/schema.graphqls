@@ -1,0 +1,6 @@
+type Query {
+  """
+  "ok" while the server can answer requests.
+  """
+  health: String!
+}

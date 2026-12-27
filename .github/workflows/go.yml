@@ -1,0 +1,52 @@
+name: Go
+
+# push covers every branch, with or without a pull request. pull_request covers forks, whose pushes do not run here.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: go-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    # The steps finish in a few minutes; a run that reaches this is stuck.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # The setup AGENTS.md asks a Claude Code cloud session to run first, on a similar machine (a clean clone on Ubuntu).
+      - run: CLAUDE_CODE_REMOTE=true bash scripts/setup-cloud-session.sh
+      - run: bash scripts/test/test-setup-cloud-session.sh
+      # Before the tests, so that a schema change pushed without its generated code still yields the artifact below.
+      - name: Check that the generated code matches the schema
+        run: |
+          go generate ./...
+          git add --intent-to-add .
+          git diff --exit-code
+      # For machines where the generator must not run (AGENTS.md): download this, copy it over the checkout, and commit.
+      - name: Upload the regenerated code
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: gqlgen-output
+          path: |
+            graph
+            go.mod
+            go.sum
+      - run: go test ./...
+      - run: go vet ./...
+      - name: Check formatting
+        run: test -z "$(gofmt -l cmd graph scenario server | tee /dev/stderr)"
+      - name: Check that go.mod and go.sum are tidy
+        run: go mod tidy -diff

@@ -1,0 +1,20 @@
+# Configuration of gqlgen, the only code generator of the Go implementation. Regenerate with `go generate ./...`.
+# Reference: https://gqlgen.com/config/
+schema:
+  - graph/*.graphqls
+
+exec:
+  package: graph
+  layout: single-file
+  filename: graph/generated.go
+
+model:
+  filename: graph/models_gen.go
+  package: graph
+
+resolver:
+  package: graph
+  layout: follow-schema
+  dir: graph
+  filename_template: "{name}.resolvers.go"
+  omit_template_comment: true
