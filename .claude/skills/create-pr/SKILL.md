@@ -17,7 +17,7 @@ description: Commit the current change in logical steps, push it, and open a pul
 6. Open the pull request. In a Claude Code cloud session use the built-in GitHub tools or the REST API, because `gh pr create` does not work there ("Cloud sessions" in `AGENTS.md`):
 
    ```sh
-   gh api repos/bannzai/pre-github/pulls -f title='...' -f head="$(git branch --show-current)" -f base=main -F body=@body.md
+   gh api repos/bannzai/pre-github/pulls -f title='...' -f head="$(git branch --show-current)" -f base=main -F body=@tmp/body.md
    ```
 
 7. Wait for CI. If it fails, follow the `fix-ci` skill. Report the URL and the CI result.

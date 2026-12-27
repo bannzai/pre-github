@@ -19,7 +19,7 @@ Building, testing, and opening a browser happen on an external machine, not on t
 ### Go
 
 - The deciding result is the `Go` workflow (`.github/workflows/go.yml`), which runs on every push to any branch. A change is verified when that run succeeds for the head commit of the pull request
-- The commands, all from the repository root: `go test ./...` → `go vet ./...` → `gofmt -l cmd graph scenario server` (prints nothing) → `go mod tidy -diff` (prints nothing) → `go generate ./...` (leaves no diff)
+- The commands, all from the repository root: `go test ./...` → `go vet ./...` → `gofmt -l .` (prints nothing) → `go mod tidy -diff` (prints nothing) → `go generate ./...` (leaves no diff)
 - In a Claude Code cloud session, run `bash scripts/setup-cloud-session.sh` before the first Go command. It downloads the modules and builds gqlgen. Then run the commands above in the session while working, and still wait for the workflow
 - On the development machine, do not run commands that compile Go (`go test`, `go build`, `go vet`, `go run`, `go generate`). `gofmt` and `go get` are fine. To regenerate from there, push the schema change: the workflow fails and uploads the generated files as the `gqlgen-output` artifact (`gh run download <run ID> -n gqlgen-output -D ./tmp/gqlgen-output`), which you copy over the checkout and commit. The artifact also holds the resolver files as pushed, so commit your later edits first and read `git diff` before committing the copy
 - Tests are short end-to-end scenarios that cover the behaviour exhaustively, run by the standard `go test` alone, without generated mocks. How to write them: `.claude/rules/testing.md`
