@@ -14,7 +14,9 @@ import (
 )
 
 func main() {
-	// Loopback only by default, because the server has no authentication yet. A container passes -addr :8080.
+	// Loopback only by default, because the server has no authentication yet. The port is the one container platforms
+	// such as Cloud Run send requests to by default (https://docs.cloud.google.com/run/docs/container-contract), so
+	// a container only has to change the host.
 	address := flag.String("addr", "127.0.0.1:8080", "TCP address to listen on")
 	flag.Parse()
 

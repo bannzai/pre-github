@@ -14,7 +14,7 @@ description: Commit the current change in logical steps, push it, and open a pul
    - The tests: one row per test added or altered, with its name and the behaviour it checks, and what was broken on purpose to see it fail. Write 「なし」 and the reason if there is none
    - The verification: each command, where it ran, and its result. Say what was not verified
    - `## 人間が確認`: only what must be done by a person before merging, as `- [ ]` items. Otherwise 「なし」
-6. Open the pull request. In a Claude Code cloud session use the built-in GitHub tools or the REST API, because `gh pr create` needs GraphQL, which is refused there:
+6. Open the pull request. In a Claude Code cloud session use the built-in GitHub tools or the REST API, because `gh pr create` does not work there ("Cloud sessions" in `AGENTS.md`):
 
    ```sh
    gh api repos/bannzai/pre-github/pulls -f title='...' -f head="$(git branch --show-current)" -f base=main -F body=@body.md

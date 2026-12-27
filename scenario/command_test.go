@@ -2,6 +2,7 @@ package scenario_test
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -19,9 +20,8 @@ import (
 // server gives requests in flight when it stops, so reaching it means that the command hangs.
 const commandDeadline = 15 * time.Second
 
-// startCommand builds cmd/pre-github, runs it on a free loopback port, and returns the running command and the
-// address it reports in its log. The command is killed when the test ends, if it is still running.
-func startCommand(t *testing.T) (command *exec.Cmd, address string) {
+// newCommand builds cmd/pre-github and returns it, not started, with the given arguments.
+func newCommand(t *testing.T, arguments ...string) *exec.Cmd {
 	t.Helper()
 	// go test reuses a cached result unless a package it imports or a file it reads changed, and a separate go build is
 	// neither. Reading the directory makes a change of the command run this test again (see "go help test").
@@ -32,8 +32,15 @@ func startCommand(t *testing.T) (command *exec.Cmd, address string) {
 	if output, err := exec.Command("go", "build", "-o", executable, "../cmd/pre-github").CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, output)
 	}
-	command = exec.Command(executable, "-addr", "127.0.0.1:0")
-	log, err := command.StderrPipe()
+	return exec.Command(executable, arguments...)
+}
+
+// startCommand runs the command on a free loopback port. It returns the running command, the address the command
+// reports in its log, and the rest of the log. The command is killed when the test ends, if it is still running.
+func startCommand(t *testing.T) (command *exec.Cmd, address string, log *bufio.Reader) {
+	t.Helper()
+	command = newCommand(t, "-addr", "127.0.0.1:0")
+	stderr, err := command.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +48,8 @@ func startCommand(t *testing.T) (command *exec.Cmd, address string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = command.Process.Kill() })
-	line, err := bufio.NewReader(log).ReadString('\n')
+	log = bufio.NewReader(stderr)
+	line, err := log.ReadString('\n')
 	if err != nil {
 		t.Fatalf("reading the first log line: %v", err)
 	}
@@ -49,72 +57,173 @@ func startCommand(t *testing.T) (command *exec.Cmd, address string) {
 	if !found {
 		t.Fatalf("first log line has no address: %q", line)
 	}
-	return command, address
+	if strings.HasSuffix(address, ":8080") {
+		t.Fatalf("-addr was ignored: listening on the default port, %s", address)
+	}
+	return command, address, log
 }
 
-// An operator runs the command and stops it with SIGTERM while a client is in the middle of a request: new
-// connections are refused, the client still gets its answer, and the command exits with status 0.
-func TestOperatorStopsCommandDuringRequest(t *testing.T) {
-	command, address := startCommand(t)
-	requireHealthy(t, "http://"+address)
+// waitForExit returns the rest of the log and what Wait returned once the command has ended. The test fails if that
+// takes longer than commandDeadline.
+func waitForExit(t *testing.T, command *exec.Cmd, log *bufio.Reader) (logText string, exitErr error) {
+	t.Helper()
+	exited := make(chan struct{})
+	go func() {
+		defer close(exited)
+		// Wait closes the pipe, so the log has to be read first. A read error leaves the log short, which the callers
+		// that look at it notice.
+		remainingLog, _ := io.ReadAll(log)
+		logText, exitErr = string(remainingLog), command.Wait()
+	}()
+	select {
+	case <-exited:
+		return logText, exitErr
+	case <-time.After(commandDeadline):
+		t.Fatal("the command did not exit")
+		return "", nil
+	}
+}
 
+// dial connects to address. Reads and writes on the connection fail after commandDeadline.
+func dial(t *testing.T, address string) net.Conn {
+	t.Helper()
 	connection, err := net.Dial("tcp", address)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer connection.Close()
+	t.Cleanup(func() { connection.Close() })
 	if err := connection.SetDeadline(time.Now().Add(commandDeadline)); err != nil {
 		t.Fatal(err)
 	}
-	const body = `{"query":"{ health }"}`
-	fmt.Fprintf(connection, "POST /api/graphql HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\nExpect: 100-continue\r\n\r\n", address, len(body))
-	// "100 Continue" is sent when the handler starts reading the body, so the request is in progress from here on.
-	reader := bufio.NewReader(connection)
+	return connection
+}
+
+// healthBody is the request body of the health query.
+const healthBody = `{"query":"{ health }"}`
+
+// startHealthRequest sends a health query without its body and returns once the server is waiting for the body, so
+// that the request is in progress. The client finishes it by writing healthBody to the connection.
+func startHealthRequest(t *testing.T, address string) (connection net.Conn, reader *bufio.Reader) {
+	t.Helper()
+	connection = dial(t, address)
+	if _, err := fmt.Fprintf(connection, "POST /api/graphql HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\nExpect: 100-continue\r\n\r\n", address, len(healthBody)); err != nil {
+		t.Fatal(err)
+	}
+	// net/http sends "100 Continue" when the handler starts reading the body.
+	reader = bufio.NewReader(connection)
 	if line, err := reader.ReadString('\n'); err != nil || !strings.HasPrefix(line, "HTTP/1.1 100 ") {
 		t.Fatalf("waiting for 100 Continue: %q, %v", line, err)
 	}
 	if _, err := reader.ReadString('\n'); err != nil {
 		t.Fatal(err)
 	}
+	return connection, reader
+}
+
+// An operator stops the command, from a container platform (SIGTERM) or with Ctrl-C (interrupt), while a client is in
+// the middle of a request: new connections are refused, the client still gets its answer, and the exit status is 0.
+func TestOperatorStopsCommandDuringRequest(t *testing.T) {
+	t.Parallel()
+	for name, stopSignal := range map[string]os.Signal{"SIGTERM": syscall.SIGTERM, "interrupt": os.Interrupt} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			command, address, log := startCommand(t)
+			requireHealthy(t, "http://"+address)
+			connection, reader := startHealthRequest(t, address)
+
+			if err := command.Process.Signal(stopSignal); err != nil {
+				t.Fatal(err)
+			}
+			for deadline := time.Now().Add(commandDeadline); ; time.Sleep(10 * time.Millisecond) {
+				probe, err := net.Dial("tcp", address)
+				if err != nil {
+					break
+				}
+				probe.Close()
+				if time.Now().After(deadline) {
+					t.Fatal("still accepts connections after the signal")
+				}
+			}
+
+			if _, err := io.WriteString(connection, healthBody); err != nil {
+				t.Fatal(err)
+			}
+			response, err := http.ReadResponse(reader, nil)
+			if err != nil {
+				t.Fatalf("the request in progress got no answer: %v", err)
+			}
+			defer response.Body.Close()
+			responseBody, err := io.ReadAll(response.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if response.StatusCode != http.StatusOK || decode(t, responseBody).Data["health"] != "ok" {
+				t.Fatalf("the request in progress: status %d, body %s", response.StatusCode, responseBody)
+			}
+			if logText, err := waitForExit(t, command, log); err != nil {
+				t.Fatalf("the command did not exit with status 0: %v\n%s", err, logText)
+			}
+		})
+	}
+}
+
+// An operator stops the command while a client never finishes its request: the command does not wait forever, and it
+// ends with a failure status because a request was cut off.
+func TestOperatorStopsCommandDespiteStuckRequest(t *testing.T) {
+	t.Parallel()
+	command, address, log := startCommand(t)
+	startHealthRequest(t, address)
 
 	if err := command.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(commandDeadline); ; time.Sleep(10 * time.Millisecond) {
-		probe, err := net.Dial("tcp", address)
-		if err != nil {
-			break
-		}
-		probe.Close()
-		if time.Now().After(deadline) {
-			t.Fatal("still accepts connections after SIGTERM")
-		}
+	logText, err := waitForExit(t, command, log)
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); !ok || exitErr.ExitCode() != 1 {
+		t.Fatalf("want exit status 1, got %v\n%s", err, logText)
 	}
+	if !strings.Contains(logText, "context deadline exceeded") {
+		t.Fatalf("the log does not say that the time to stop ran out: %q", logText)
+	}
+}
 
-	if _, err := io.WriteString(connection, body); err != nil {
+// A client that never finishes its request headers is disconnected, and others are still served.
+func TestServerDisconnectsClientWithUnfinishedHeaders(t *testing.T) {
+	t.Parallel()
+	_, address, _ := startCommand(t)
+	connection := dial(t, address)
+	if _, err := io.WriteString(connection, "POST /api/graphql HTTP/1.1\r\nHost: "); err != nil {
 		t.Fatal(err)
 	}
-	response, err := http.ReadResponse(reader, nil)
-	if err != nil {
-		t.Fatalf("the request in progress got no answer: %v", err)
+	if received, err := io.ReadAll(connection); err != nil {
+		t.Fatalf("the connection was not closed by the server: %v, received %q", err, received)
 	}
-	defer response.Body.Close()
-	responseBody, err := io.ReadAll(response.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if response.StatusCode != http.StatusOK || decode(t, responseBody).Data["health"] != "ok" {
-		t.Fatalf("the request in progress: status %d, body %s", response.StatusCode, responseBody)
-	}
+	requireHealthy(t, "http://"+address)
+}
 
-	exitResult := make(chan error, 1)
-	go func() { exitResult <- command.Wait() }()
-	select {
-	case err := <-exitResult:
-		if err != nil {
-			t.Fatalf("the command did not exit with status 0: %v", err)
-		}
-	case <-time.After(commandDeadline):
-		t.Fatal("the command did not exit after SIGTERM")
+// An operator starts a second command on an address that is taken: it ends with a failure status and says why, and
+// the first one keeps running.
+func TestOperatorStartsCommandOnTakenAddress(t *testing.T) {
+	t.Parallel()
+	_, address, _ := startCommand(t)
+	output, err := newCommand(t, "-addr", address).CombinedOutput()
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); !ok || exitErr.ExitCode() != 1 {
+		t.Fatalf("want exit status 1, got %v\n%s", err, output)
+	}
+	if !strings.Contains(string(output), "address already in use") {
+		t.Fatalf("the output does not say that the address is taken: %s", output)
+	}
+	requireHealthy(t, "http://"+address)
+}
+
+// An operator reads the help and sees that, without -addr, only this machine can connect. The help is used because the
+// default port may be taken on the machine that runs the tests.
+func TestOperatorSeesLoopbackDefaultInHelp(t *testing.T) {
+	t.Parallel()
+	output, err := newCommand(t, "-help").CombinedOutput()
+	if err != nil {
+		t.Fatalf("-help: %v\n%s", err, output)
+	}
+	if !strings.Contains(string(output), `(default "127.0.0.1:8080")`) {
+		t.Fatalf("the help does not show the loopback default: %s", output)
 	}
 }

@@ -38,6 +38,13 @@ Building, testing, and opening a browser happen on an external machine, not on t
 - To operate a page by hand instead of through a test, use the `webtunnel` skill, which drives Chromium on a GitHub Actions runner. Start a session with `WEBTUNNEL_REPO=bannzai/pre-github`; the runner applies the migrations to a local D1 and starts `wrangler dev` (`.github/workflows/browser-session.yml`). This repository is public, so the recording and screenshots of the session are public artifacts: never send a real PR body or a real secret to that session
 - Deploying bannzai's own instance is `.github/workflows/deploy.yml`, run by hand (`workflow_dispatch`) only. Merging to `main` does not deploy
 
+## Cloud sessions
+
+Facts about Claude Code cloud sessions that the scripts and skills here rely on. Source: https://code.claude.com/docs/en/cloud-environments (read 2026-12-27; not tried in a session of this repository).
+
+- Go is preinstalled, and `proxy.golang.org` and `sum.golang.org`, where modules and newer Go versions come from, are on the default network allowlist
+- `gh` is preinstalled, and `gh api` works for the attached repository without a token of your own. Requests to GitHub's GraphQL endpoint are rejected, which includes `gh pr` and `gh issue`
+
 ## Pull requests
 
 - List the implemented tests one by one: the name of each test and the behaviour it checks. The template has a table for it
@@ -50,7 +57,7 @@ Building, testing, and opening a browser happen on an external machine, not on t
 - Finish the change and its verification before reporting completion. Report a failed or skipped check as it is, with its output
 - Do not write how an external service, tool, or OS behaves from guesswork. Check its documentation, source, or an actual run, and mark what was not checked as unverified
 - Answer a question first, and do not take it as a request to change something
-- Ask before what cannot be undone (deleting data, force-pushing), before adding an external service or a cost, and when the specification leaves a choice only the owner can make
+- Ask before what cannot be undone (such as deleting data), before adding an external service or a cost, and when the specification leaves a choice only the owner can make
 - Put temporary files in `./tmp` (ignored by git)
 
 ## Rules and skills

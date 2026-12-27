@@ -5,7 +5,7 @@ description: Read a GitHub issue with all of its comments and state what is want
 
 # read-issue
 
-1. Read issue `$ARGUMENTS` and every comment. In a Claude Code cloud session use the built-in GitHub tools or the REST API, because `gh issue` needs GraphQL, which is refused there:
+1. Read issue `$ARGUMENTS` and every comment. In a Claude Code cloud session use the built-in GitHub tools or the REST API, because `gh issue` does not work there ("Cloud sessions" in `AGENTS.md`):
 
    ```sh
    gh api repos/bannzai/pre-github/issues/<number>

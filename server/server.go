@@ -38,8 +38,9 @@ func newHandler() http.Handler {
 	return mux
 }
 
-// Serve answers requests on listener until ctx is cancelled, then lets the requests in flight finish.
-// It closes listener, and returns nil when the stop was requested through ctx.
+// Serve answers requests on listener until ctx is cancelled, then waits up to shutdownTimeout for the requests in
+// flight. It closes listener. It returns nil when every request finished after ctx was cancelled, and an error when
+// that time ran out or when listener failed before ctx was cancelled.
 func Serve(ctx context.Context, listener net.Listener) error {
 	httpServer := &http.Server{Handler: newHandler(), ReadHeaderTimeout: readHeaderTimeout}
 

@@ -5,7 +5,7 @@ description: Investigate failing GitHub Actions checks on a branch, fix the caus
 
 # fix-ci
 
-1. Find the runs of the head commit. These commands use the REST API, so they also work in a Claude Code cloud session:
+1. Find the runs of the head commit. These commands use the REST API, so they also work in a Claude Code cloud session ("Cloud sessions" in `AGENTS.md`):
 
    ```sh
    gh api "repos/bannzai/pre-github/actions/runs?head_sha=$(git rev-parse HEAD)" --jq '.workflow_runs[] | [.id, .name, .status, .conclusion] | @tsv'

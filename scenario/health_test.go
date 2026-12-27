@@ -1,9 +1,13 @@
 package scenario_test
 
 import (
+	"errors"
+	"net"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/bannzai/pre-github/server"
 )
 
 // requireHealthy fails the test unless the health query answers 200 with "ok" and no errors.
@@ -35,9 +39,31 @@ func TestClientRecoversFromRefusedRequests(t *testing.T) {
 		}
 	}
 
+	getResponse, err := http.Get(baseURL + "/api/graphql?query=%7Bhealth%7D")
+	if err != nil {
+		t.Fatal(err)
+	}
+	getResponse.Body.Close()
+	if getResponse.StatusCode != http.StatusBadRequest {
+		t.Fatalf("query by GET: status %d", getResponse.StatusCode)
+	}
+
 	if status, body := post(t, baseURL+"/graphql", `{"query":"{ health }"}`); status != http.StatusNotFound {
 		t.Fatalf("path outside the API: status %d, body %s", status, body)
 	}
 
 	requireHealthy(t, baseURL)
+}
+
+// A program that embeds the server passes a listener that no longer works: Serve reports the failure instead of
+// ending as if it had been stopped on request.
+func TestServeReportsBrokenListener(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener.Close()
+	if err := server.Serve(t.Context(), listener); !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("want net.ErrClosed, got %v", err)
+	}
 }
