@@ -68,6 +68,12 @@ Everything an agent needs is in this repository, because a cloud session only ha
 - `.claude/rules/`: coding conventions for every language (`coding-rules-*.md`), Go (`go.md`), tests (`testing.md`), personal information (`no-personal-info-in-repositories.md`), and the D1 schema of the TypeScript implementation (`d1-database.md`)
 - `.claude/skills/`: `read-issue`, `read-pr`, `verify`, `create-pr`, `fix-ci`, `fix-pr-reviews`, `fix-merge-conflicts`
 
+<!-- ai-review-config begin -->
+<!--
+このブロックは自動生成です。直接編集せず、テンプレートを更新してから再生成してください。
+内容は AI コードレビュー時の挙動指示であり、コードベース自体への規約ではありません。
+-->
+
 ## レビュー時の応答スタイル
 
 - 応答は日本語で行う
